@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "repository": "Delitants/SiliconSMART",
+  "baseline": "e1210513f11d952352026e345e9bf808faae4a24",
+  "public_docs": [
+    "Resources/Welcome.html"
+  ],
+  "public_data": [
+    "Resources/Distribution.xml"
+  ],
+  "release_assets": [
+    "SiliconSMART-{version}-arm64-unsigned.pkg",
+    "SiliconSMART-{version}-SHA256SUMS.txt"
+  ]
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>SiliconSMART — Unsigned Preview</title>
+  <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+  <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
+  <allowed-os-versions><os-version min="14.0"/></allowed-os-versions>
+  <welcome file="Welcome.html" mime-type="text/html"/>
+  <choices-outline><line choice="main"/></choices-outline>
+  <choice id="main" title="SiliconSMART" visible="false"><pkg-ref id="io.github.delitants.SiliconSMART"/></choice>
+  <pkg-ref id="io.github.delitants.SiliconSMART" version="0.1.0" onConclusion="none">SiliconSMART-component.pkg</pkg-ref>
+</installer-gui-script>

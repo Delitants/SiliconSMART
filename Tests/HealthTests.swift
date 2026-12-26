@@ -1,0 +1,47 @@
+import Foundation
+
+@main struct HealthTests {
+    static func main() throws {
+        func report(_ object: [String: Any]) throws -> HealthReport {
+            let raw = try JSONSerialization.data(withJSONObject: object)
+            return HealthReport(json: object, raw: raw)
+        }
+        func check(_ condition: @autoclosure () -> Bool, _ message: String) {
+            if !condition() { FileHandle.standardError.write(Data((message + "\n").utf8)); exit(1) }
+        }
+        let missing = try report([:])
+        check(missing.passed == nil && missing.status == "SMART unavailable", "Missing health must remain unknown")
+        check(missing.temperature == "Unavailable", "Never synthesize a temperature")
+        let nvme = try report(["smart_status": ["passed": true], "nvme_smart_health_information_log": [
+            "temperature": 41, "percentage_used": 8, "media_errors": 0, "unsafe_shutdowns": 12, "power_on_hours": 6020
+        ]])
+        check(nvme.status == "SMART passed" && !nvme.hasWarning, "Unsafe shutdown count alone is not media failure")
+        check(nvme.wear == "8% used" && nvme.powerHours == "6020 h", "NVMe fields should preserve their units")
+        check(!nvme.selfTestSupported, "NVMe optional commands are not proof of transport self-test support")
+        let nvmeWorn = try report(["smart_status": ["passed": true], "nvme_smart_health_information_log": ["percentage_used": 112]])
+        check(nvmeWorn.hasWarning && nvmeWorn.wear == "112% used", "Endurance may exceed 100%; do not clamp it")
+        let critical = try report(["smart_status": ["passed": false]])
+        check(critical.status == "Action needed", "Overall device failure takes priority")
+        let ata = try report(["smart_status": ["passed": true], "ata_smart_attributes": ["table": [
+            ["id": 197, "name": "Current_Pending_Sector", "raw": ["value": 2, "string": "2"], "when_failed": ""],
+            ["id": 199, "name": "UDMA_CRC_Error_Count", "raw": ["value": 100, "string": "100"], "when_failed": ""]
+        ]], "ata_smart_data": ["capabilities": ["self_tests_supported": true], "self_test": ["status": ["value": 249, "string": "Test in progress"]]]])
+        check(ata.status == "Review warnings" && ata.attributes[0].warning && !ata.attributes[1].warning, "Warn about pending media without declaring historical CRC counts media failure")
+        check(ata.selfTestSupported && ata.testRunning, "ATA capabilities and in-progress nibble should be recognized")
+        let failedAttribute = try report(["ata_smart_attributes": ["table": [
+            ["id": 1, "name": "Read_Error", "raw": ["value": 0], "when_failed": "In_the_past"]
+        ]]])
+        check(failedAttribute.hasWarning, "Past normalized threshold failure must stay visible")
+        for valid in ["disk0", "disk6", "disk123"] { check(Inventory.validDisk(valid), "Whole BSD disk rejected") }
+        for bad in ["disk", "disk0s1", "/dev/disk0", "disk1;touch /tmp/x", "disk2\n", "../disk0", "disk-1"] {
+            check(!Inventory.validDisk(bad), "Unsafe disk input accepted: \(bad)")
+        }
+        if CommandLine.arguments.count == 2 {
+            let raw = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+            let object = try JSONSerialization.jsonObject(with: raw) as! [String: Any]
+            let live = HealthReport(json: object, raw: raw)
+            check(live.passed != nil && !live.attributes.isEmpty, "Native response did not decode")
+        }
+        print("Health parsing and input safety checks passed")
+    }
+}

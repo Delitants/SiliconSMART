@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import Foundation
+import CryptoKit
+import IOKit
+import Darwin
+
+struct ToolError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+struct CommandResult {
+    let data: Data
+    let error: String
+    let status: Int32
+}
+
+enum Command {
+    // Files avoid pipe-capacity deadlocks for large SMART JSON or stderr output.
+    static func run(_ path: String, _ arguments: [String], timeout: TimeInterval = 45) throws -> CommandResult {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                               attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let out = folder.appendingPathComponent("stdout")
+        let err = folder.appendingPathComponent("stderr")
+        FileManager.default.createFile(atPath: out.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        FileManager.default.createFile(atPath: err.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        let outHandle = try FileHandle(forWritingTo: out)
+        let errHandle = try FileHandle(forWritingTo: err)
+        defer { try? outHandle.close(); try? errHandle.close() }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", "HOME": "/var/empty"]
+        process.standardOutput = outHandle; process.standardError = errHandle
+        process.standardInput = FileHandle.nullDevice
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
+        try process.run()
+        if finished.wait(timeout: .now() + timeout) == .timedOut {
+            process.terminate()
+            if finished.wait(timeout: .now() + 3) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)
+                _ = finished.wait(timeout: .now() + 3)
+            }
+            throw ToolError("The operation timed out. Its outcome is unknown. Refresh before retrying.")
+        }
+        return CommandResult(data: try Data(contentsOf: out),
+                             error: String(decoding: try Data(contentsOf: err), as: UTF8.self),
+                             status: process.terminationStatus)
+    }
+    static func plist(_ args: [String]) throws -> [String: Any] {
+        let result = try run("/usr/sbin/diskutil", args)
+        guard result.status == 0,
+              let dict = try PropertyListSerialization.propertyList(from: result.data, format: nil) as? [String: Any]
+        else { throw ToolError(result.error.isEmpty ? String(decoding: result.data, as: UTF8.self) : result.error) }
+        return dict
+    }
+}
+
+struct USBIdentity: Codable, Equatable {
+    var location: UInt32
+    var vendor: Int
+    var product: Int
+    var serial: String
+    var entryID: UInt64
+    var label: String { String(format: "%04x:%04x", vendor, product) }
+}
+
+struct Disk: Codable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var size: UInt64
+    var bus: String
+    var isInternal: Bool
+    var solidState: Bool
+    var smartStatus: String
+    var identity: String
+    var usb: USBIdentity?
+    var isBoot: Bool
+    var capacity: String { ByteCountFormatter.string(fromByteCount: Int64(clamping: size), countStyle: .decimal) }
+    var kind: String { bus == "USB" ? "USB storage" : bus.contains("NVMe") || bus == "Apple Fabric" ? "NVMe SSD" : solidState ? "SSD" : "Hard drive" }
+}
+
+enum Inventory {
+    static func validDisk(_ text: String) -> Bool {
+        text.hasPrefix("disk") && text.utf8.count > 4 && text.utf8.dropFirst(4).allSatisfy { $0 >= 48 && $0 <= 57 }
+    }
+    static func mediaEntryID(_ bsd: String) -> UInt64 {
+        let entry = IOServiceGetMatchingService(kIOMainPortDefault, IOBSDNameMatching(kIOMainPortDefault, 0, bsd))
+        guard entry != 0 else { return 0 }
+        defer { IOObjectRelease(entry) }
+        var value: UInt64 = 0
+        IORegistryEntryGetRegistryEntryID(entry, &value)
+        return value
+    }
+    static func usb(_ bsd: String) -> USBIdentity? {
+        var entry = IOServiceGetMatchingService(kIOMainPortDefault, IOBSDNameMatching(kIOMainPortDefault, 0, bsd))
+        func property(_ entry: io_registry_entry_t, _ key: String) -> Any? {
+            IORegistryEntryCreateCFProperty(entry, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+        }
+        for _ in 0..<40 {
+            if entry == 0 { break }
+            if IOObjectConformsTo(entry, "IOUSBHostDevice") != 0 || IOObjectConformsTo(entry, "IOUSBDevice") != 0 {
+                var registryID: UInt64 = 0
+                IORegistryEntryGetRegistryEntryID(entry, &registryID)
+                let value = USBIdentity(location: (property(entry, "locationID") as? NSNumber)?.uint32Value ?? 0,
+                                        vendor: (property(entry, "idVendor") as? NSNumber)?.intValue ?? 0,
+                                        product: (property(entry, "idProduct") as? NSNumber)?.intValue ?? 0,
+                                        serial: property(entry, "USB Serial Number") as? String ?? "",
+                                        entryID: registryID)
+                IOObjectRelease(entry)
+                return value.location == 0 ? nil : value
+            }
+            var parent: io_registry_entry_t = 0
+            IORegistryEntryGetParentEntry(entry, kIOServicePlane, &parent)
+            IOObjectRelease(entry); entry = parent
+        }
+        if entry != 0 { IOObjectRelease(entry) }
+        return nil
+    }
+    static func load() throws -> [Disk] {
+        let root = try Command.plist(["info", "-plist", "/"])
+        let bootStores = (root["APFSPhysicalStores"] as? [[String: Any]] ?? []).compactMap { $0["APFSPhysicalStore"] as? String }
+        let rootWhole = root["ParentWholeDisk"] as? String ?? ""
+        let list = try Command.plist(["list", "-plist", "physical"])
+        guard let physical = list["AllDisksAndPartitions"] as? [[String: Any]] else { throw ToolError("macOS returned no physical disk inventory.") }
+        return try physical.map { row in
+            guard let bsd = row["DeviceIdentifier"] as? String, validDisk(bsd) else { throw ToolError("Invalid disk identifier from macOS.") }
+            let info = try Command.plist(["info", "-plist", bsd])
+            let size = (info["TotalSize"] as? NSNumber)?.uint64Value ?? 0
+            let u = usb(bsd)
+            let model = info["MediaName"] as? String ?? "Disk"
+            let tree = info["DeviceTreePath"] as? String ?? ""
+            let mediaID = mediaEntryID(bsd)
+            guard mediaID != 0 else { throw ToolError("A drive disconnected during discovery. Refresh the list.") }
+            let material = "\(bsd)|\(size)|\(model)|\(tree)|\(mediaID)|\(u?.entryID ?? 0)|\(u?.serial ?? "")"
+            let token = SHA256.hash(data: Data(material.utf8)).map { String(format: "%02x", $0) }.joined()
+            let boot = bsd == rootWhole || bootStores.contains { $0 == bsd || $0.hasPrefix(bsd + "s") }
+            return Disk(id: bsd, name: model, size: size,
+                        bus: info["BusProtocol"] as? String ?? "Unknown",
+                        isInternal: info["Internal"] as? Bool ?? true,
+                        solidState: info["SolidState"] as? Bool ?? false,
+                        smartStatus: info["SMARTStatus"] as? String ?? "Unknown",
+                        identity: token, usb: u, isBoot: boot)
+        }
+    }
+}
+
+struct Attribute: Identifiable {
+    var id: String; var name: String; var value: String; var detail: String; var warning: Bool
+}
+
+struct HealthReport {
+    let json: [String: Any]
+    let raw: Data
+    var smart: [String: Any] { json["smart_status"] as? [String: Any] ?? [:] }
+    var nvme: [String: Any] { json["nvme_smart_health_information_log"] as? [String: Any] ?? [:] }
+    var passed: Bool? { smart["passed"] as? Bool }
+    var status: String {
+        if passed == false { return "Action needed" }
+        if hasWarning { return "Review warnings" }
+        if passed == true { return "SMART passed" }
+        return "SMART unavailable"
+    }
+    var hasWarning: Bool { attributes.contains { $0.warning } }
+    var temperature: String {
+        if let n = (json["temperature"] as? [String: Any])?["current"] as? NSNumber { return "\(n) °C" }
+        if let n = nvme["temperature"] as? NSNumber { return "\(n) °C" }
+        return "Unavailable"
+    }
+    var powerHours: String {
+        let n = (json["power_on_time"] as? [String: Any])?["hours"] ?? nvme["power_on_hours"]
+        return (n as? NSNumber).map { "\($0) h" } ?? "Unavailable"
+    }
+    var wear: String {
+        guard let n = nvme["percentage_used"] as? NSNumber else { return "Unavailable" }
+        return "\(n)% used"
+    }
+    var model: String? { json["model_name"] as? String }
+    var serial: String? { json["serial_number"] as? String }
+    var messages: String {
+        let messages = (json["smartctl"] as? [String: Any])?["messages"] as? [[String: Any]] ?? []
+        return messages.compactMap { $0["string"] as? String }.joined(separator: "\n")
+    }
+    var selfTestSupported: Bool {
+        let cap = (json["ata_smart_data"] as? [String: Any])?["capabilities"] as? [String: Any]
+        return cap?["self_tests_supported"] as? Bool == true
+    }
+    var testStatus: String {
+        let execution = (json["ata_smart_data"] as? [String: Any])?["self_test"] as? [String: Any]
+        return (execution?["status"] as? [String: Any])?["string"] as? String ?? "No execution status available"
+    }
+    var testRunning: Bool {
+        let execution = (json["ata_smart_data"] as? [String: Any])?["self_test"] as? [String: Any]
+        let value = (execution?["status"] as? [String: Any])?["value"] as? Int ?? -1
+        return value >= 240 && value <= 255
+    }
+    var attributes: [Attribute] {
+        let table = (json["ata_smart_attributes"] as? [String: Any])?["table"] as? [[String: Any]] ?? []
+        if !table.isEmpty {
+            return table.map { a in
+                let id = a["id"] as? Int ?? 0
+                let raw = a["raw"] as? [String: Any] ?? [:]
+                let number = (raw["value"] as? NSNumber)?.uint64Value ?? 0
+                let failed = a["when_failed"] as? String ?? ""
+                let warning = (!failed.isEmpty && failed != "-") || ([5, 197, 198].contains(id) && number > 0)
+                return Attribute(id: String(id), name: (a["name"] as? String ?? "Attribute \(id)").replacingOccurrences(of: "_", with: " "),
+                                 value: raw["string"] as? String ?? String(number),
+                                 detail: "Value \(a["value"] ?? "—")  ·  worst \(a["worst"] ?? "—")  ·  threshold \(a["thresh"] ?? "—")",
+                                 warning: warning)
+            }
+        }
+        return nvme.keys.sorted().compactMap { key in
+            guard !(nvme[key] is [Any]), !(nvme[key] is [String: Any]) else { return nil }
+            let n = (nvme[key] as? NSNumber)?.doubleValue ?? 0
+            let warning = (["critical_warning", "media_errors"].contains(key) && n != 0) || (key == "percentage_used" && n >= 100)
+            return Attribute(id: key, name: key.replacingOccurrences(of: "_", with: " ").capitalized,
+                             value: String(describing: nvme[key]!), detail: "NVMe health log", warning: warning)
+        }
+    }
+    var testRows: [String] {
+        let log = json["ata_smart_self_test_log"] as? [String: Any] ?? [:]
+        let standard = log["standard"] as? [String: Any] ?? [:]
+        let extended = log["extended"] as? [String: Any] ?? [:]
+        let table = (standard["table"] ?? extended["table"]) as? [[String: Any]] ?? []
+        return table.map { row in
+            let type = (row["type"] as? [String: Any])?["string"] as? String ?? "Self-test"
+            let status = (row["status"] as? [String: Any])?["string"] as? String ?? "Unknown result"
+            return "\(type): \(status) · \(row["lifetime_hours"] ?? "?") power-on hours"
+        }
+    }
+}
+
+struct Reply: Codable {
+    var disk: Disk?
+    var smartJSON: String?
+    var exitStatus: Int32?
+    var warnings: [String]
+    var error: String?
+}
+
+enum Paths {
+    static let support = "/Library/Application Support/SiliconSMART"
+    static let helper = "/Library/PrivilegedHelperTools/io.github.delitants.SiliconSMART"
+    static let modes = ["auto", "sat", "sat,12", "sat,16", "sntrealtek", "sntjmicron", "sntasmedia", "usbjmicron", "usbprolific", "usbsunplus"]
+}

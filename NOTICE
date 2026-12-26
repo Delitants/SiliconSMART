@@ -1,0 +1,18 @@
+SiliconSMART is an independent project by Delitants, licensed under GPL-2.0-or-later.
+It is not affiliated with BinaryFruit, Micromat, SmartDisk, or Apple.
+
+smartmontools 7.5: https://www.smartmontools.org/
+GPL-2.0-or-later; copyright the smartmontools contributors.
+SiliconSMART adds a Darwin user-space USB SCSI transport. Protocol decoding and
+bridge command implementations remain those of smartmontools.
+
+libusb 1.0.30: https://libusb.info/
+LGPL-2.1-or-later; copyright the libusb contributors.
+Dynamically linked. Corresponding unmodified source is included in the app's
+Contents/Resources/Sources directory, together with the smartmontools source
+archive and SiliconSMART transport modifications. The full application source
+and build scripts are available at https://github.com/Delitants/SiliconSMART.
+You may modify these components and rebuild/relink them under their licenses.
+
+This unsigned preview uses ad-hoc code signatures for local execution.
+These signatures do not establish a verified publisher and are not notarization.
