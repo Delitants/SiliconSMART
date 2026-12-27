@@ -12,6 +12,15 @@ import Foundation
         let missing = try report([:])
         check(missing.passed == nil && missing.status == "SMART unavailable", "Missing health must remain unknown")
         check(missing.temperature == "Unavailable", "Never synthesize a temperature")
+        check(missing.wear == "Unavailable", "Missing endurance must remain unavailable")
+        let plextor = try report(["endurance_used": ["current_percent": 0]])
+        check(plextor.wear == "100% left", "Plextor reported zero percent used must show 100 percent left")
+        let ataWear = try report(["endurance_used": ["current_percent": 24]])
+        check(ataWear.wear == "76% left", "ATA endurance must be converted from used to remaining")
+        let ataWorn = try report(["endurance_used": ["current_percent": 110]])
+        check(ataWorn.wear == "0% left", "ATA endurance must not go below zero remaining")
+        let invalidWear = try report(["endurance_used": ["current_percent": -1]])
+        check(invalidWear.wear == "Unavailable", "Invalid endurance must not appear healthy")
         let nvme = try report(["smart_status": ["passed": true], "nvme_smart_health_information_log": [
             "temperature": 41, "percentage_used": 8, "media_errors": 0, "unsafe_shutdowns": 12, "power_on_hours": 6020
         ]])
@@ -41,6 +50,10 @@ import Foundation
             let object = try JSONSerialization.jsonObject(with: raw) as! [String: Any]
             let live = HealthReport(json: object, raw: raw)
             check(live.passed != nil && !live.attributes.isEmpty, "Native response did not decode")
+            if live.model == "PLEXTOR PX-256M6Pro", let used = (object["endurance_used"] as? [String: Any])?["current_percent"] as? Int {
+                check(live.wear == "\(max(0, 100 - min(100, used)))% left", "Native Plextor endurance did not decode")
+                print("Plextor estimated life: \(live.wear)")
+            }
         }
         print("Health parsing and input safety checks passed")
     }

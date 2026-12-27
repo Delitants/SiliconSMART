@@ -188,7 +188,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Native Apple silicon", systemImage: "cpu").font(.system(size: 11, weight: .medium))
                     Label("No security downgrade", systemImage: "lock.shield").font(.system(size: 11)).foregroundStyle(.secondary)
-                    Text("Unsigned preview · 0.1.2").font(.system(size: 10)).foregroundStyle(.tertiary)
+                    Text("Unsigned preview · 0.1.3").font(.system(size: 10)).foregroundStyle(.tertiary)
                 }.padding(16)
             }
             .navigationSplitViewColumnWidth(min: 240, ideal: 260, max: 320)
@@ -315,7 +315,7 @@ struct DriveDetail: View {
     var attributes: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let report, !report.attributes.isEmpty {
-                Text("Values come from the drive. ATA raw fields vary by manufacturer. Remaining NVMe life is an estimate based on reported wear.").font(.subheadline).foregroundStyle(.secondary)
+                Text("Values come from the drive. ATA raw fields vary by manufacturer. Remaining life is an estimate based on reported wear, not a prediction of service life.").font(.subheadline).foregroundStyle(.secondary)
                 ForEach(report.attributes) { item in
                     HStack(alignment: .top) {
                         Image(systemName: item.warning ? "exclamationmark.circle.fill" : "circle.fill").font(.system(size: item.warning ? 14 : 6)).foregroundStyle(item.warning ? .orange : accent).frame(width: 18).padding(.top, 4)

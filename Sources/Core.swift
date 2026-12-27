@@ -223,9 +223,10 @@ struct HealthReport {
         return (n as? NSNumber).map { "\($0) h" } ?? "Unavailable"
     }
     var wear: String {
-        guard let n = nvme["percentage_used"] as? NSNumber,
+        let ata = json["endurance_used"] as? [String: Any]
+        guard let n = (nvme["percentage_used"] as? NSNumber) ?? (ata?["current_percent"] as? NSNumber),
               n.doubleValue.isFinite, n.doubleValue >= 0 else { return "Unavailable" }
-        return "\(max(0, 100 - min(100, n.intValue)))% left"
+        return "\(100 - Int(min(100, n.doubleValue)))% left"
     }
     var model: String? { json["model_name"] as? String }
     var serial: String? { json["serial_number"] as? String }
