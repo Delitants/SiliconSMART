@@ -187,7 +187,7 @@ struct ContentView: View {
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Native Apple silicon", systemImage: "cpu").font(.system(size: 11, weight: .medium))
-                    Text("Unsigned preview · 0.1.7").font(.system(size: 10)).foregroundStyle(.tertiary)
+                    Text("Unsigned preview · 0.1.9").font(.system(size: 10)).foregroundStyle(.tertiary)
                 }.padding(16)
             }
             .navigationSplitViewColumnWidth(min: 240, ideal: 260, max: 320)
@@ -256,6 +256,9 @@ struct DriveDetail: View {
                         Spacer()
                         Button { store.request("read") } label: { Label("Read SMART", systemImage: "waveform.path.ecg").padding(.vertical, 3) }
                             .buttonStyle(.borderedProminent).disabled(store.busy)
+                    }
+                    if let reason = report?.temperatureUnavailableReason {
+                        Notice(title: "Temperature not reported", message: reason, icon: "thermometer.medium", color: .blue)
                     }
                     if let explanation = report?.wearExplanation {
                         Notice(title: "Plextor endurance estimate", message: explanation, icon: "info.circle", color: .blue)

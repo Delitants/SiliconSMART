@@ -214,9 +214,19 @@ struct HealthReport {
     }
     var hasWarning: Bool { attributes.contains { $0.warning } }
     var temperature: String {
-        if let n = (json["temperature"] as? [String: Any])?["current"] as? NSNumber { return "\(n) °C" }
-        if let n = nvme["temperature"] as? NSNumber { return "\(n) °C" }
-        return "Unavailable"
+        let sct = (json["ata_sct_status"] as? [String: Any])?["temperature"] as? [String: Any]
+        let readings = [(json["temperature"] as? [String: Any])?["current"], nvme["temperature"], sct?["current"]]
+        for reading in readings {
+            guard let n = reading as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+                  n.doubleValue.isFinite, n.doubleValue.rounded() == n.doubleValue,
+                  n.doubleValue != -128 else { continue } // SCT's unknown sentinel
+            return "\(n) °C"
+        }
+        return json["ata_sct_status"] is [String: Any] ? "Not reported" : "Unavailable"
+    }
+    var temperatureUnavailableReason: String? {
+        guard temperature == "Not reported" else { return nil }
+        return "The drive’s firmware supplied no current temperature. Its other health readings are available."
     }
     var powerHours: String {
         let n = (json["power_on_time"] as? [String: Any])?["hours"] ?? nvme["power_on_hours"]

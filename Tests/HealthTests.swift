@@ -13,6 +13,19 @@ import Foundation
         check(missing.passed == nil && missing.status == "SMART unavailable", "Missing health must remain unknown")
         check(missing.temperature == "Unavailable", "Never synthesize a temperature")
         check(missing.wear == "Unavailable", "Missing endurance must remain unavailable")
+        let sct = try report(["ata_sct_status": ["temperature": ["current": 34, "lifetime_max": 68]]])
+        check(sct.temperature == "34 °C", "SCT status must use the current temperature")
+        let historyOnly = try report(["ata_sct_status": ["temperature": ["lifetime_max": 68, "power_cycle_min": 20]]])
+        check(historyOnly.temperature == "Not reported", "Historical extrema are not a current reading")
+        for bad: Any in [-128, true, "34", 34.5] {
+            let invalid = try report(["temperature": ["current": bad], "ata_sct_status": ["temperature": ["current": bad]]])
+            check(invalid.temperature == "Not reported", "Unknown or malformed temperature must remain unavailable")
+        }
+        let unknownSCT = try report(["ata_sct_status": ["format_version": 3, "temperature": ["under_limit_count": 0, "over_limit_count": 0]]])
+        check(unknownSCT.temperature == "Not reported" && unknownSCT.temperatureUnavailableReason != nil, "A readable status with no temperature must explain the missing firmware reading")
+        let standardTemperature = try report(["temperature": ["current": 32], "ata_sct_status": ["temperature": ["current": 34]]])
+        check(standardTemperature.temperature == "32 °C", "Standard current temperature takes precedence")
+
         let plextor = try report(["model_name": "PLEXTOR PX-256M6Pro", "in_smartctl_database": false, "endurance_used": ["current_percent": 0]])
         check(plextor.wear == "Unavailable", "An unrecognized ATA model's generic score must not become remaining life")
         check(plextor.wearUnavailableReason != nil, "Unknown ATA endurance must have a visible explanation")
@@ -64,6 +77,7 @@ import Foundation
             "temperature": 41, "percentage_used": 8, "media_errors": 0, "unsafe_shutdowns": 12, "power_on_hours": 6020
         ]])
         check(nvme.status == "SMART passed" && !nvme.hasWarning, "Unsafe shutdown count alone is not media failure")
+        check(nvme.temperature == "41 °C", "Native NVMe temperature must remain readable")
         check(nvme.wear == "92% left" && nvme.powerHours == "6020 h", "Endurance must show estimated life remaining")
         check(!nvme.selfTestSupported, "NVMe optional commands are not proof of transport self-test support")
         let nvmeWorn = try report(["smart_status": ["passed": true], "nvme_smart_health_information_log": ["percentage_used": 112]])
