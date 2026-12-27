@@ -23,6 +23,18 @@ import Foundation
         }
         let unknownSCT = try report(["ata_sct_status": ["format_version": 3, "temperature": ["under_limit_count": 0, "over_limit_count": 0]]])
         check(unknownSCT.temperature == "Not reported" && unknownSCT.temperatureUnavailableReason != nil, "A readable status with no temperature must explain the missing firmware reading")
+        let vendorNormal = try report(["model_name": "PLEXTOR PX-256M6Pro", "firmware_version": "1.05", "plextor_temperature_status": ["valid": true, "raw_value": 0]])
+        check(vendorNormal.temperature == "Normal", "PlexTool normal status must be displayed without inventing Celsius")
+        let vendorHigh = try report(["model_name": "PLEXTOR PX-256M6Pro", "firmware_version": "1.05", "plextor_temperature_status": ["valid": true, "raw_value": 255]])
+        check(vendorHigh.temperature == "High" && vendorHigh.hasWarning, "PlexTool high temperature must produce a warning")
+        let vendorUnknown = try report(["model_name": "PLEXTOR PX-256M6Pro", "firmware_version": "1.05", "plextor_temperature_status": ["valid": true, "raw_value": 35]])
+        check(vendorUnknown.temperature == "Unavailable", "A vendor thermal flag must never be presented as degrees")
+        for bad: Any in [true, "0", -1, 0.5, 4_294_967_296] {
+            let invalid = try report(["model_name": "PLEXTOR PX-256M6Pro", "firmware_version": "1.05", "plextor_temperature_status": ["valid": true, "raw_value": bad]])
+            check(invalid.temperature == "Unavailable" && !invalid.hasWarning, "Malformed vendor thermal status must not become a reading")
+        }
+        let wrongModel = try report(["model_name": "OTHER", "firmware_version": "1.05", "plextor_temperature_status": ["valid": true, "raw_value": 0]])
+        check(wrongModel.temperature == "Unavailable", "Vendor thermal interpretation must be scoped to the qualified drive")
         let standardTemperature = try report(["temperature": ["current": 32], "ata_sct_status": ["temperature": ["current": 34]]])
         check(standardTemperature.temperature == "32 °C", "Standard current temperature takes precedence")
 

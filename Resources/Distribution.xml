@@ -7,5 +7,5 @@
   <welcome file="Welcome.html" mime-type="text/html"/>
   <choices-outline><line choice="main"/></choices-outline>
   <choice id="main" title="SiliconSMART" visible="false"><pkg-ref id="io.github.delitants.SiliconSMART"/></choice>
-  <pkg-ref id="io.github.delitants.SiliconSMART" version="0.1.9" onConclusion="none">SiliconSMART-component.pkg</pkg-ref>
+  <pkg-ref id="io.github.delitants.SiliconSMART" version="0.1.10" onConclusion="none">SiliconSMART-component.pkg</pkg-ref>
 </installer-gui-script>

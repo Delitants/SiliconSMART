@@ -212,7 +212,17 @@ struct HealthReport {
         if passed == true { return "SMART passed" }
         return "SMART unavailable"
     }
-    var hasWarning: Bool { attributes.contains { $0.warning } }
+    private var plextorThermalFlag: UInt32? {
+        guard model == "PLEXTOR PX-256M6Pro", json["firmware_version"] as? String == "1.05",
+              let status = json["plextor_temperature_status"] as? [String: Any],
+              status["valid"] as? Bool == true, let n = status["raw_value"] as? NSNumber,
+              CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite,
+              n.doubleValue >= 0, n.doubleValue <= Double(UInt32.max),
+              n.doubleValue.rounded() == n.doubleValue else { return nil }
+        return n.uint32Value
+    }
+    var temperatureHigh: Bool { plextorThermalFlag == 255 }
+    var hasWarning: Bool { temperatureHigh || attributes.contains { $0.warning } }
     var temperature: String {
         let sct = (json["ata_sct_status"] as? [String: Any])?["temperature"] as? [String: Any]
         let readings = [(json["temperature"] as? [String: Any])?["current"], nvme["temperature"], sct?["current"]]
@@ -222,9 +232,18 @@ struct HealthReport {
                   n.doubleValue != -128 else { continue } // SCT's unknown sentinel
             return "\(n) °C"
         }
+        if plextorThermalFlag == 0 { return "Normal" }
+        if temperatureHigh { return "High" }
         return json["ata_sct_status"] is [String: Any] ? "Not reported" : "Unavailable"
     }
+    var temperatureNoticeTitle: String { plextorThermalFlag == 0 || temperatureHigh ? "Plextor thermal status" : "Temperature not reported" }
     var temperatureUnavailableReason: String? {
+        if plextorThermalFlag == 0 || temperatureHigh {
+            return "PlexTool’s method reports a \(temperatureHigh ? "high" : "normal") temperature status. This is a thermal flag, not a measurement in degrees Celsius."
+        }
+        if json["plextor_temperature_status"] is [String: Any] {
+            return "The PlexTool thermal-status request supplied no recognized reading. The drive also supplied no current temperature in degrees Celsius."
+        }
         guard temperature == "Not reported" else { return nil }
         return "The drive’s firmware supplied no current temperature. Its other health readings are available."
     }

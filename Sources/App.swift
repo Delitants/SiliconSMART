@@ -187,7 +187,7 @@ struct ContentView: View {
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Native Apple silicon", systemImage: "cpu").font(.system(size: 11, weight: .medium))
-                    Text("Unsigned preview · 0.1.9").font(.system(size: 10)).foregroundStyle(.tertiary)
+                    Text("Unsigned preview · 0.1.10").font(.system(size: 10)).foregroundStyle(.tertiary)
                 }.padding(16)
             }
             .navigationSplitViewColumnWidth(min: 240, ideal: 260, max: 320)
@@ -244,7 +244,7 @@ struct DriveDetail: View {
                     }
                     HStack(spacing: 12) {
                         StatCard(title: "SMART HEALTH", value: report?.status ?? "Not checked", icon: "heart.text.clipboard", tint: report?.passed == false ? .red : report?.hasWarning == true ? .orange : accent)
-                        StatCard(title: "TEMPERATURE", value: report?.temperature ?? "—", icon: "thermometer.medium", tint: .orange)
+                        StatCard(title: "TEMPERATURE", value: report?.temperature ?? "—", icon: "thermometer.medium", tint: report?.temperatureHigh == true ? .red : .orange)
                         StatCard(title: "POWER-ON TIME", value: report?.powerHours ?? "—", icon: "clock", tint: .blue)
                         StatCard(title: "ESTIMATED LIFE LEFT", value: report?.wear ?? "—", icon: "gauge.with.dots.needle.33percent", tint: .purple)
                     }
@@ -258,7 +258,7 @@ struct DriveDetail: View {
                             .buttonStyle(.borderedProminent).disabled(store.busy)
                     }
                     if let reason = report?.temperatureUnavailableReason {
-                        Notice(title: "Temperature not reported", message: reason, icon: "thermometer.medium", color: .blue)
+                        Notice(title: report?.temperatureNoticeTitle ?? "Temperature not reported", message: reason, icon: "thermometer.medium", color: .blue)
                     }
                     if let explanation = report?.wearExplanation {
                         Notice(title: "Plextor endurance estimate", message: explanation, icon: "info.circle", color: .blue)

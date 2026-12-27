@@ -26,7 +26,7 @@ LIBUSB="$BUILD/dependencies/libusb-1.0.30"
 install_name_tool -id @rpath/libusb-1.0.0.dylib "$LIBUSB/libusb/.libs/libusb-1.0.0.dylib"
 codesign --force --sign - --timestamp=none "$LIBUSB/libusb/.libs/libusb-1.0.0.dylib"
 SMART="$BUILD/dependencies/smartmontools-7.5"
-BACKEND_HASH=$(cat "$ROOT/Backend/siliconsmart_usb.h" "$ROOT/Backend/silicon_usb_capture.mm" "$ROOT/Scripts/patch-backend.py" "$ROOT/Scripts/build.sh" | shasum -a 256 | awk '{print $1}')
+BACKEND_HASH=$(cat "$ROOT/Backend/siliconsmart_plextor.h" "$ROOT/Backend/siliconsmart_usb.h" "$ROOT/Backend/silicon_usb_capture.mm" "$ROOT/Scripts/patch-backend.py" "$ROOT/Scripts/build.sh" | shasum -a 256 | awk '{print $1}')
 if [ ! -x "$SMART/smartctl" ] || [ "$(cat "$BUILD/backend-key" 2>/dev/null || true)" != "$BACKEND_HASH" ]; then
 tar -xzf "$BUILD/dependencies/smartmontools-7.5.tar.gz" -C "$BUILD/dependencies"
 python3 "$ROOT/Scripts/patch-backend.py" "$SMART"
@@ -55,7 +55,7 @@ cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 cp "$ROOT/NOTICE" "$APP/Contents/Resources/NOTICE"
 cp "$BUILD/dependencies/smartmontools-7.5.tar.gz" "$BUILD/dependencies/libusb-1.0.30.tar.bz2" "$APP/Contents/Resources/Sources/"
-cp "$ROOT/Backend/siliconsmart_usb.h" "$ROOT/Backend/silicon_usb_capture.mm" "$ROOT/Scripts/patch-backend.py" "$ROOT/Scripts/build.sh" "$APP/Contents/Resources/Sources/"
+cp "$ROOT/Backend/siliconsmart_plextor.h" "$ROOT/Backend/siliconsmart_usb.h" "$ROOT/Backend/silicon_usb_capture.mm" "$ROOT/Scripts/patch-backend.py" "$ROOT/Scripts/build.sh" "$APP/Contents/Resources/Sources/"
 cp "$LIBUSB/COPYING" "$APP/Contents/Resources/LIBUSB-LICENSE"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 chmod -R go-w "$STAGE"
@@ -65,7 +65,7 @@ for executable in "$SUPPORT/libusb-1.0.0.dylib" "$SUPPORT/smartctl" "$HELPERS/io
 done
 codesign --force --sign - --timestamp=none "$APP"
 test "$(lipo -archs "$APP/Contents/MacOS/SiliconSMART")" = arm64
-pkgbuild --root "$STAGE" --ownership recommended --identifier io.github.delitants.SiliconSMART --version 0.1.9 --install-location / "$BUILD/SiliconSMART-component.pkg"
-productbuild --distribution "$ROOT/Resources/Distribution.xml" --resources "$ROOT/Resources" --package-path "$BUILD" "$DEST/SiliconSMART-0.1.9-arm64-unsigned.pkg"
-(cd "$DEST"; shasum -a 256 SiliconSMART-0.1.9-arm64-unsigned.pkg > SiliconSMART-0.1.9-SHA256SUMS.txt)
-printf 'Created %s\n' "$DEST/SiliconSMART-0.1.9-arm64-unsigned.pkg"
+pkgbuild --root "$STAGE" --ownership recommended --identifier io.github.delitants.SiliconSMART --version 0.1.10 --install-location / "$BUILD/SiliconSMART-component.pkg"
+productbuild --distribution "$ROOT/Resources/Distribution.xml" --resources "$ROOT/Resources" --package-path "$BUILD" "$DEST/SiliconSMART-0.1.10-arm64-unsigned.pkg"
+(cd "$DEST"; shasum -a 256 SiliconSMART-0.1.10-arm64-unsigned.pkg > SiliconSMART-0.1.10-SHA256SUMS.txt)
+printf 'Created %s\n' "$DEST/SiliconSMART-0.1.10-arm64-unsigned.pkg"

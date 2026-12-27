@@ -67,6 +67,7 @@ enum Helper {
             // (including the M6 Pro) omit SMART temperature attribute 194.
             // SCT status is a read of log 0xe0, not a settings change.
             if action == "read", !nativeNVMe { args += ["-l", "devstat,0", "-l", "devstat,5", "-l", "ssd", "-l", "scttempsts"] }
+            if action == "read", disk.usb != nil { args += ["-l", "plextor-temp"] }
             if mode != "auto" { args += ["-d", mode] }
             if action == "short" || action == "long" { args += ["-t", action] }
             if action == "abort" { args += ["-X"] }
