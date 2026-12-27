@@ -161,7 +161,7 @@ struct ContentView: View {
         NavigationSplitView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 10) {
-                    Image(systemName: "waveform.path.ecg").font(.title).foregroundStyle(accent)
+                    Image(nsImage: NSApplication.shared.applicationIconImage).resizable().scaledToFit().frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("SiliconSMART").font(.headline)
                         Text("DRIVE HEALTH").font(.system(size: 9, weight: .semibold, design: .rounded)).tracking(2).foregroundStyle(.secondary)
@@ -187,8 +187,7 @@ struct ContentView: View {
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Native Apple silicon", systemImage: "cpu").font(.system(size: 11, weight: .medium))
-                    Label("No security downgrade", systemImage: "lock.shield").font(.system(size: 11)).foregroundStyle(.secondary)
-                    Text("Unsigned preview · 0.1.3").font(.system(size: 10)).foregroundStyle(.tertiary)
+                    Text("Unsigned preview · 0.1.6").font(.system(size: 10)).foregroundStyle(.tertiary)
                 }.padding(16)
             }
             .navigationSplitViewColumnWidth(min: 240, ideal: 260, max: 320)
@@ -257,6 +256,9 @@ struct DriveDetail: View {
                         Spacer()
                         Button { store.request("read") } label: { Label("Read SMART", systemImage: "waveform.path.ecg").padding(.vertical, 3) }
                             .buttonStyle(.borderedProminent).disabled(store.busy)
+                    }
+                    if let reason = report?.wearUnavailableReason {
+                        Notice(title: "Remaining endurance unavailable", message: reason, icon: "info.circle", color: .blue)
                     }
                     if let error = store.error {
                         Notice(title: "Check needs attention", message: error, icon: "exclamationmark.triangle", color: .orange)

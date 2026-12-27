@@ -13,13 +13,23 @@ import Foundation
         check(missing.passed == nil && missing.status == "SMART unavailable", "Missing health must remain unknown")
         check(missing.temperature == "Unavailable", "Never synthesize a temperature")
         check(missing.wear == "Unavailable", "Missing endurance must remain unavailable")
-        let plextor = try report(["endurance_used": ["current_percent": 0]])
-        check(plextor.wear == "100% left", "Plextor reported zero percent used must show 100 percent left")
-        let ataWear = try report(["endurance_used": ["current_percent": 24]])
+        let plextor = try report(["model_name": "PLEXTOR PX-256M6Pro", "in_smartctl_database": false, "endurance_used": ["current_percent": 0]])
+        check(plextor.wear == "Unavailable", "An unrecognized ATA model's generic score must not become remaining life")
+        check(plextor.wearUnavailableReason != nil, "Unknown ATA endurance must have a visible explanation")
+        let ataStatistics: [String: Any] = ["in_smartctl_database": false, "endurance_used": ["current_percent": 0], "ata_device_statistics": ["pages": [
+            ["number": 7, "table": [["offset": 8, "value": 27, "flags": ["valid": true, "normalized": true]]]]
+        ]]]
+        let standardWear = try report(ataStatistics)
+        check(standardWear.wear == "73% left" && standardWear.wearUnavailableReason == nil, "Valid standard endurance must override an unknown model's generic score")
+        let invalidStatistics = try report(["in_smartctl_database": false, "endurance_used": ["current_percent": 0], "ata_device_statistics": ["pages": [
+            ["number": 7, "table": [["offset": 8, "value": 27, "flags": ["valid": false, "normalized": true]]]]
+        ]]])
+        check(invalidStatistics.wear == "Unavailable", "Invalid standard endurance must not become a life estimate")
+        let ataWear = try report(["in_smartctl_database": true, "endurance_used": ["current_percent": 24]])
         check(ataWear.wear == "76% left", "ATA endurance must be converted from used to remaining")
-        let ataWorn = try report(["endurance_used": ["current_percent": 110]])
+        let ataWorn = try report(["in_smartctl_database": true, "endurance_used": ["current_percent": 110]])
         check(ataWorn.wear == "0% left", "ATA endurance must not go below zero remaining")
-        let invalidWear = try report(["endurance_used": ["current_percent": -1]])
+        let invalidWear = try report(["in_smartctl_database": true, "endurance_used": ["current_percent": -1]])
         check(invalidWear.wear == "Unavailable", "Invalid endurance must not appear healthy")
         let nvme = try report(["smart_status": ["passed": true], "nvme_smart_health_information_log": [
             "temperature": 41, "percentage_used": 8, "media_errors": 0, "unsafe_shutdowns": 12, "power_on_hours": 6020
@@ -50,8 +60,8 @@ import Foundation
             let object = try JSONSerialization.jsonObject(with: raw) as! [String: Any]
             let live = HealthReport(json: object, raw: raw)
             check(live.passed != nil && !live.attributes.isEmpty, "Native response did not decode")
-            if live.model == "PLEXTOR PX-256M6Pro", let used = (object["endurance_used"] as? [String: Any])?["current_percent"] as? Int {
-                check(live.wear == "\(max(0, 100 - min(100, used)))% left", "Native Plextor endurance did not decode")
+            if live.model == "PLEXTOR PX-256M6Pro", object["in_smartctl_database"] as? Bool == false {
+                check(live.wear == "Unavailable", "The native Plextor generic counter must not be presented as remaining life")
                 print("Plextor estimated life: \(live.wear)")
             }
         }

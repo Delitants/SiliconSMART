@@ -14,7 +14,7 @@ Supported protocol paths include SAT USB-to-SATA and smartmontools’ Realtek, J
 
 Native NVMe health works through macOS. Its NVMe self-test command is unavailable. ATA short and extended tests appear only when the drive advertises support. A start request is not a completed test: read the results later.
 
-For NVMe and ATA SSDs that report wear, including compatible USB SSDs, estimated life shows the percentage **left**, not the percentage used. This is a wear estimate, not a prediction of service life. Missing measurements remain unavailable.
+For NVMe and supported ATA SSDs, estimated life shows the percentage **left**, not the percentage used. This is a wear estimate, not a prediction of service life. Unrecognized ATA models with only a generic health score show **Unavailable** with an explanation; a score of 100 is not proof of no wear.
 
 SMART cannot predict every failure. Keep backups. Reports include serial numbers; review them before sharing.
 

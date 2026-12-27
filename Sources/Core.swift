@@ -222,11 +222,32 @@ struct HealthReport {
         let n = (json["power_on_time"] as? [String: Any])?["hours"] ?? nvme["power_on_hours"]
         return (n as? NSNumber).map { "\($0) h" } ?? "Unavailable"
     }
+    private var enduranceUsed: NSNumber? {
+        if let n = nvme["percentage_used"] as? NSNumber { return n }
+        // Standard ATA endurance statistics remain usable without a model preset.
+        let statistics = json["ata_device_statistics"] as? [String: Any]
+        for page in statistics?["pages"] as? [[String: Any]] ?? [] where page["number"] as? Int == 7 {
+            for entry in page["table"] as? [[String: Any]] ?? [] where entry["offset"] as? Int == 8 {
+                let flags = entry["flags"] as? [String: Any]
+                if flags?["valid"] as? Bool == true, flags?["normalized"] as? Bool == true {
+                    return entry["value"] as? NSNumber
+                }
+            }
+        }
+        // smartctl may guess this field from a generic normalized attribute.
+        // Unknown ATA models do not provide a verified percentage this way.
+        guard json["in_smartctl_database"] as? Bool == true else { return nil }
+        return (json["endurance_used"] as? [String: Any])?["current_percent"] as? NSNumber
+    }
     var wear: String {
-        let ata = json["endurance_used"] as? [String: Any]
-        guard let n = (nvme["percentage_used"] as? NSNumber) ?? (ata?["current_percent"] as? NSNumber),
+        guard let n = enduranceUsed,
               n.doubleValue.isFinite, n.doubleValue >= 0 else { return "Unavailable" }
         return "\(100 - Int(min(100, n.doubleValue)))% left"
+    }
+    var wearUnavailableReason: String? {
+        guard wear == "Unavailable", json["endurance_used"] != nil,
+              json["in_smartctl_database"] as? Bool != true else { return nil }
+        return "This ATA model has no verified remaining-endurance percentage. Its generic normalized SMART score cannot reliably be converted to life left. A score of 100 does not prove the drive is unworn."
     }
     var model: String? { json["model_name"] as? String }
     var serial: String? { json["serial_number"] as? String }

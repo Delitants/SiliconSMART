@@ -63,6 +63,9 @@ enum Helper {
             // Request only the supported health/identity pages on native NVMe.
             let nativeNVMe = disk.usb == nil && (disk.bus == "Apple Fabric" || disk.bus == "PCI-Express" || disk.bus.contains("NVMe"))
             var args = nativeNVMe ? ["-j", "-i", "-H", "-A"] : ["-j", "-a"]
+            // Ask the drive for its standardized endurance statistics, rather
+            // than relying only on guesses from vendor-specific attributes.
+            if action == "read", !nativeNVMe { args += ["-l", "devstat,0", "-l", "ssd"] }
             if mode != "auto" { args += ["-d", mode] }
             if action == "short" || action == "long" { args += ["-t", action] }
             if action == "abort" { args += ["-X"] }
