@@ -187,7 +187,7 @@ struct ContentView: View {
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Native Apple silicon", systemImage: "cpu").font(.system(size: 11, weight: .medium))
-                    Text("Unsigned preview · 0.1.10").font(.system(size: 10)).foregroundStyle(.tertiary)
+                    Text("Unsigned preview · 0.1.12").font(.system(size: 10)).foregroundStyle(.tertiary)
                 }.padding(16)
             }
             .navigationSplitViewColumnWidth(min: 240, ideal: 260, max: 320)
@@ -376,15 +376,26 @@ struct DriveDetail: View {
 }
 
 struct StatCard: View {
+    @Environment(\.colorScheme) private var colorScheme
     let title: String; let value: String; let icon: String; let tint: Color
+    private var dark: Bool { colorScheme == .dark }
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack { Image(systemName: icon).foregroundStyle(tint); Spacer() }
-            Text(value).font(.system(size: 17, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.7)
-            Text(title).font(.system(size: 9, weight: .semibold)).tracking(0.7).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 28, height: 28)
+                    .background(Color.primary.opacity(dark ? 0.10 : 0.055), in: RoundedRectangle(cornerRadius: 8))
+                Spacer()
+            }
+            Text(value).font(.system(size: 20, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
+            Text(title).font(.system(size: 9, weight: .bold)).tracking(0.8).foregroundStyle(.primary.opacity(0.68))
         }.frame(maxWidth: .infinity, minHeight: 84, alignment: .leading).padding(16)
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.quaternary, lineWidth: 0.5))
+            .background(LinearGradient(
+                colors: dark ? [Color(white: 0.20), Color(white: 0.15)] : [Color(white: 0.97), Color(white: 0.93)],
+                startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.primary.opacity(dark ? 0.24 : 0.20), lineWidth: 1))
+            .shadow(color: .black.opacity(dark ? 0.16 : 0.045), radius: 5, x: 0, y: 2)
     }
 }
 struct InfoRow: View {

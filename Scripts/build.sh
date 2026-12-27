@@ -65,7 +65,7 @@ for executable in "$SUPPORT/libusb-1.0.0.dylib" "$SUPPORT/smartctl" "$HELPERS/io
 done
 codesign --force --sign - --timestamp=none "$APP"
 test "$(lipo -archs "$APP/Contents/MacOS/SiliconSMART")" = arm64
-pkgbuild --root "$STAGE" --ownership recommended --identifier io.github.delitants.SiliconSMART --version 0.1.10 --install-location / "$BUILD/SiliconSMART-component.pkg"
-productbuild --distribution "$ROOT/Resources/Distribution.xml" --resources "$ROOT/Resources" --package-path "$BUILD" "$DEST/SiliconSMART-0.1.10-arm64-unsigned.pkg"
-(cd "$DEST"; shasum -a 256 SiliconSMART-0.1.10-arm64-unsigned.pkg > SiliconSMART-0.1.10-SHA256SUMS.txt)
-printf 'Created %s\n' "$DEST/SiliconSMART-0.1.10-arm64-unsigned.pkg"
+pkgbuild --root "$STAGE" --ownership recommended --identifier io.github.delitants.SiliconSMART --version 0.1.12 --install-location / "$BUILD/SiliconSMART-component.pkg"
+productbuild --distribution "$ROOT/Resources/Distribution.xml" --resources "$ROOT/Resources" --package-path "$BUILD" "$DEST/SiliconSMART-0.1.12-arm64-unsigned.pkg"
+(cd "$DEST"; shasum -a 256 SiliconSMART-0.1.12-arm64-unsigned.pkg > SiliconSMART-0.1.12-SHA256SUMS.txt)
+printf 'Created %s\n' "$DEST/SiliconSMART-0.1.12-arm64-unsigned.pkg"
