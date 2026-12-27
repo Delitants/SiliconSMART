@@ -16,6 +16,35 @@ import Foundation
         let plextor = try report(["model_name": "PLEXTOR PX-256M6Pro", "in_smartctl_database": false, "endurance_used": ["current_percent": 0]])
         check(plextor.wear == "Unavailable", "An unrecognized ATA model's generic score must not become remaining life")
         check(plextor.wearUnavailableReason != nil, "Unknown ATA endurance must have a visible explanation")
+        func m6Pro(_ cycles: Any, model: String = "PLEXTOR PX-256M6Pro") throws -> HealthReport {
+            try report(["model_name": model, "in_smartctl_database": false, "endurance_used": ["current_percent": 0],
+                        "ata_smart_attributes": ["table": [["id": 173, "name": "Unknown_Attribute", "value": 100, "raw": ["value": cycles]]]]])
+        }
+        let m6 = try m6Pro(265)
+        check(m6.wear == "91% left", "M6 Pro must use PlexTool's raw AD count and integer rounding")
+        check(m6.wearExplanation?.contains("265 erase cycles") == true && m6.wearUnavailableReason == nil, "The vendor method must be explained beside the estimate")
+        for model in ["PLEXTOR PX-128M6Pro", "PLEXTOR PX-512M6Pro", "PLEXTOR PX-1TM6Pro", "plextor px-256m6pro"] {
+            let sample = try m6Pro(265, model: model)
+            check(sample.wear == "91% left", "A supported M6 Pro model was not recognized")
+        }
+        let knownMissing = try report(["model_name": "PLEXTOR PX-256M6Pro", "in_smartctl_database": true, "endurance_used": ["current_percent": 0]])
+        check(knownMissing.wear == "Unavailable", "M6 Pro must not fall back to a generic score when its erase count is absent")
+        let duplicate = try report(["model_name": "PLEXTOR PX-256M6Pro", "ata_smart_attributes": ["table": [
+            ["id": 173, "raw": ["value": 265]], ["id": 173, "raw": ["value": 10]]
+        ]]])
+        check(duplicate.wear == "Unavailable", "Conflicting M6 Pro counters must not become a life estimate")
+        for (cycles, expected) in [(0,100),(1,99),(29,99),(30,99),(264,91),(265,91),(300,90),(2999,0),(3000,0),(3001,0)] {
+            let sample = try m6Pro(cycles)
+            check(sample.wear == "\(expected)% left", "M6 Pro cycle boundary decoded incorrectly: \(cycles)")
+        }
+        for bad: Any in [-1, 1.5, true, "265", 3_000_000_000] {
+            let sample = try m6Pro(bad)
+            check(sample.wear == "Unavailable", "Malformed Plextor erase count must not become a life estimate")
+        }
+        for model in ["PLEXTOR PX-256M6S", "OTHER PX-256M6Pro", "PLEXTOR PX-256M6Pro fake"] {
+            let sample = try m6Pro(265, model: model)
+            check(sample.wear == "Unavailable", "M6 Pro formula applied to an unrelated model")
+        }
         let ataStatistics: [String: Any] = ["in_smartctl_database": false, "endurance_used": ["current_percent": 0], "ata_device_statistics": ["pages": [
             ["number": 7, "table": [["offset": 8, "value": 27, "flags": ["valid": true, "normalized": true]]]]
         ]]]
@@ -61,7 +90,10 @@ import Foundation
             let live = HealthReport(json: object, raw: raw)
             check(live.passed != nil && !live.attributes.isEmpty, "Native response did not decode")
             if live.model == "PLEXTOR PX-256M6Pro", object["in_smartctl_database"] as? Bool == false {
-                check(live.wear == "Unavailable", "The native Plextor generic counter must not be presented as remaining life")
+                let table = (object["ata_smart_attributes"] as? [String: Any])?["table"] as? [[String: Any]] ?? []
+                if let raw = table.first(where: { $0["id"] as? Int == 173 })?["raw"] as? [String: Any], let cycles = raw["value"] as? Int {
+                    check(live.wear == "\((3000 - min(3000, cycles)) / 30)% left", "Native M6 Pro erase count did not use PlexTool's method")
+                }
                 print("Plextor estimated life: \(live.wear)")
             }
         }

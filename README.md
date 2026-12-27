@@ -16,6 +16,8 @@ Native NVMe health works through macOS. Its NVMe self-test command is unavailabl
 
 For NVMe and supported ATA SSDs, estimated life shows the percentage **left**, not the percentage used. This is a wear estimate, not a prediction of service life. Unrecognized ATA models with only a generic health score show **Unavailable** with an explanation; a score of 100 is not proof of no wear.
 
+Plextor M6 Pro models use PlexTool’s 3,000-cycle wear model and the drive’s raw erase count. The app shows the count and calculation basis alongside the percentage.
+
 SMART cannot predict every failure. Keep backups. Reports include serial numbers; review them before sharing.
 
 ## Build

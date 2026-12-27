@@ -222,6 +222,27 @@ struct HealthReport {
         let n = (json["power_on_time"] as? [String: Any])?["hours"] ?? nvme["power_on_hours"]
         return (n as? NSNumber).map { "\($0) h" } ?? "Unavailable"
     }
+    private var isPlextorM6Pro: Bool {
+        guard let name = model?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+              name.range(of: "^PLEXTOR +PX-(128|256|512|1T)M6PRO$", options: .regularExpression) != nil else { return false }
+        return true
+    }
+    private var plextorM6ProEraseCycles: Int? {
+        guard isPlextorM6Pro else { return nil }
+        let table = (json["ata_smart_attributes"] as? [String: Any])?["table"] as? [[String: Any]] ?? []
+        let matches = table.filter { $0["id"] as? Int == 173 }
+        guard matches.count == 1, let raw = matches[0]["raw"] as? [String: Any],
+              let count = raw["value"] as? NSNumber, CFGetTypeID(count) != CFBooleanGetTypeID(),
+              count.doubleValue.isFinite, count.doubleValue >= 0,
+              count.doubleValue <= Double(Int32.max), count.doubleValue.rounded(.towardZero) == count.doubleValue else { return nil }
+        return count.intValue
+    }
+    private var plextorM6ProLifeLeft: Int? {
+        guard let cycles = plextorM6ProEraseCycles else { return nil }
+        // PlexTool 1.3 M6P path: raw SMART 0xAD, 3,000 cycles, integer division.
+        // Subtract before dividing to preserve the vendor's rounding.
+        return (3000 - min(3000, cycles)) / 30
+    }
     private var enduranceUsed: NSNumber? {
         if let n = nvme["percentage_used"] as? NSNumber { return n }
         // Standard ATA endurance statistics remain usable without a model preset.
@@ -240,11 +261,19 @@ struct HealthReport {
         return (json["endurance_used"] as? [String: Any])?["current_percent"] as? NSNumber
     }
     var wear: String {
+        if isPlextorM6Pro { return plextorM6ProLifeLeft.map { "\($0)% left" } ?? "Unavailable" }
         guard let n = enduranceUsed,
               n.doubleValue.isFinite, n.doubleValue >= 0 else { return "Unavailable" }
         return "\(100 - Int(min(100, n.doubleValue)))% left"
     }
+    var wearExplanation: String? {
+        guard let cycles = plextorM6ProEraseCycles else { return nil }
+        return "Plextor M6 Pro wear estimate: \(cycles) erase cycles against a 3,000-cycle budget, using PlexTool’s calculation. This estimates flash wear, not years remaining or protection against other failures."
+    }
     var wearUnavailableReason: String? {
+        if isPlextorM6Pro, wear == "Unavailable" {
+            return "The Plextor M6 Pro erase counter (SMART 0xAD) is missing or invalid. Its remaining-life estimate cannot be calculated from the generic health score."
+        }
         guard wear == "Unavailable", json["endurance_used"] != nil,
               json["in_smartctl_database"] as? Bool != true else { return nil }
         return "This ATA model has no verified remaining-endurance percentage. Its generic normalized SMART score cannot reliably be converted to life left. A score of 100 does not prove the drive is unworn."
