@@ -2,6 +2,7 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import Security
 
 @MainActor final class DriveStore: ObservableObject {
     @Published var disks: [Disk] = []
@@ -63,9 +64,21 @@ import UniformTypeIdentifiers
     nonisolated static func invoke(_ args: [String], elevated: Bool) throws -> Reply {
         let result: CommandResult
         if elevated {
-            let command = ([Paths.helper] + args).map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ")
-            let literal = command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-            result = try Command.run("/usr/bin/osascript", ["-e", "do shell script \"\(literal)\" with administrator privileges"], timeout: 240)
+            guard args.count == 4 else { throw ToolError("Invalid helper request.") }
+            var status: Int32 = 0
+            let pointer = args[0].withCString { action in args[1].withCString { disk in
+                args[2].withCString { identity in args[3].withCString { mode in
+                    silicon_authorized_request(action, disk, identity, mode, &status)
+                }}
+            }}
+            guard let pointer else {
+                if status == errAuthorizationCanceled { throw ToolError("Authorization was cancelled. No check was started.") }
+                if status == ETIMEDOUT { throw ToolError("The helper response timed out. Its outcome is unknown. Refresh and check the volume before retrying.") }
+                let detail = status < 0 ? (SecCopyErrorMessageString(status, nil) as String? ?? "Authorization failed") : String(cString: strerror(status))
+                throw ToolError("Could not run the installed helper: \(detail) (\(status)).")
+            }
+            defer { free(pointer) }
+            result = CommandResult(data: Data(String(cString: pointer).utf8), error: "", status: 0)
         } else { result = try Command.run(Paths.helper, args, timeout: 150) }
         if let reply = try? JSONDecoder().decode(Reply.self, from: result.data) { return reply }
         if result.error.contains("-128") { throw ToolError("Authorization was cancelled. No check was started.") }
@@ -80,6 +93,11 @@ import UniformTypeIdentifiers
         let root = elevated || disk.usb != nil
         Task {
             do {
+                if disk.usb != nil {
+                    status = "Requesting Removable Volumes access…"
+                    try await Task.detached { try VolumeInventory.requestRemovableConsent(for: disk) }.value
+                    status = "Reading USB health · restoring volumes when finished…"
+                }
                 let reply = try await Task.detached { try Self.invoke(args, elevated: root) }.value
                 warnings = reply.warnings
                 if let updated = reply.disk, let index = disks.firstIndex(where: { $0.id == disk.id }) {
@@ -170,7 +188,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Native Apple silicon", systemImage: "cpu").font(.system(size: 11, weight: .medium))
                     Label("No security downgrade", systemImage: "lock.shield").font(.system(size: 11)).foregroundStyle(.secondary)
-                    Text("Unsigned preview · 0.1.0").font(.system(size: 10)).foregroundStyle(.tertiary)
+                    Text("Unsigned preview · 0.1.2").font(.system(size: 10)).foregroundStyle(.tertiary)
                 }.padding(16)
             }
             .navigationSplitViewColumnWidth(min: 240, ideal: 260, max: 320)
@@ -229,7 +247,7 @@ struct DriveDetail: View {
                         StatCard(title: "SMART HEALTH", value: report?.status ?? "Not checked", icon: "heart.text.clipboard", tint: report?.passed == false ? .red : report?.hasWarning == true ? .orange : accent)
                         StatCard(title: "TEMPERATURE", value: report?.temperature ?? "—", icon: "thermometer.medium", tint: .orange)
                         StatCard(title: "POWER-ON TIME", value: report?.powerHours ?? "—", icon: "clock", tint: .blue)
-                        StatCard(title: "NVME ENDURANCE", value: report?.wear ?? "—", icon: "gauge.with.dots.needle.33percent", tint: .purple)
+                        StatCard(title: "ESTIMATED LIFE LEFT", value: report?.wear ?? "—", icon: "gauge.with.dots.needle.33percent", tint: .purple)
                     }
                     HStack {
                         VStack(alignment: .leading, spacing: 5) {
@@ -297,7 +315,7 @@ struct DriveDetail: View {
     var attributes: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let report, !report.attributes.isEmpty {
-                Text("Values come from the drive. ATA raw fields vary by manufacturer; NVMe endurance can exceed 100% used.").font(.subheadline).foregroundStyle(.secondary)
+                Text("Values come from the drive. ATA raw fields vary by manufacturer. Remaining NVMe life is an estimate based on reported wear.").font(.subheadline).foregroundStyle(.secondary)
                 ForEach(report.attributes) { item in
                     HStack(alignment: .top) {
                         Image(systemName: item.warning ? "exclamationmark.circle.fill" : "circle.fill").font(.system(size: item.warning ? 14 : 6)).foregroundStyle(item.warning ? .orange : accent).frame(width: 18).padding(.top, 4)

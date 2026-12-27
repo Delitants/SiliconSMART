@@ -8,6 +8,13 @@
 #include <cstring>
 #include <cstdint>
 
+extern "C" void *silicon_usb_capture(uint32_t, int, int, int, int, int, uint8_t, uint8_t, char *, size_t);
+extern "C" void silicon_usb_release_capture(void *);
+extern "C" int silicon_usb_bulk(void *, uint8_t, uint8_t *, int, int *, unsigned);
+extern "C" int silicon_usb_clear_halt(void *, uint8_t);
+extern "C" int silicon_usb_max_lun(void *, uint8_t *);
+extern "C" const char *silicon_usb_last_error(void *);
+
 struct silicon_usb_identity {
   uint32_t location = 0;
   int vendor = 0, product = 0, version = 0;
@@ -55,10 +62,10 @@ static bool silicon_usb_identity_for(const char *name, silicon_usb_identity &out
 
 class silicon_usb_device : public scsi_device {
   libusb_context *ctx = nullptr;
-  libusb_device_handle *handle = nullptr;
+  void *capture = nullptr;
   int iface = -1, alternate = 0;
   unsigned char input = 0, output = 0;
-  bool detached = false, claimed = false;
+  bool claimed = false;
   uint32_t tag = 0;
   static uint32_t read32(const unsigned char *p) {
     return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
@@ -67,34 +74,35 @@ class silicon_usb_device : public scsi_device {
     for (int i = 0; i < 4; ++i) p[i] = (n >> (8*i)) & 255;
   }
   bool failure(int code, const char *stage) {
-    return set_err(EIO, "USB %s: %s. Device access stopped; check that macOS remounts the disk.", stage, libusb_error_name(code));
+    return set_err(EIO, "USB %s: %s %s. Device access stopped; check that macOS remounts the disk.",
+                   stage, libusb_error_name(code), silicon_usb_last_error(capture));
   }
   bool transaction(const uint8_t *cdb, size_t length, int direction, uint8_t *data,
                    size_t size, unsigned timeout, int &status, int &residue) {
-    if (!handle || !claimed || length < 1 || length > 16 || size > 1024*1024)
+    if (!capture || !claimed || length < 1 || length > 16 || size > 1024*1024)
       return set_err(EINVAL, "Unsupported USB command size");
     unsigned char cbw[31] = {};
     write32(cbw, 0x43425355); write32(cbw+4, ++tag); write32(cbw+8, (uint32_t)size);
     cbw[12] = direction == DXFER_FROM_DEVICE ? 0x80 : 0;
     cbw[14] = (unsigned char)length; memcpy(cbw+15, cdb, length);
     int actual = 0;
-    int r = libusb_bulk_transfer(handle, output, cbw, 31, &actual, timeout);
+    int r = silicon_usb_bulk(capture, output, cbw, 31, &actual, timeout);
     if (r || actual != 31) return failure(r ? r : LIBUSB_ERROR_IO, "command transfer");
     int transferred = 0;
     if (size) {
       unsigned char ep = direction == DXFER_FROM_DEVICE ? input : output;
-      r = libusb_bulk_transfer(handle, ep, data, (int)size, &transferred, timeout);
+      r = silicon_usb_bulk(capture, ep, data, (int)size, &transferred, timeout);
       if (r == LIBUSB_ERROR_PIPE) {
-        r = libusb_clear_halt(handle, ep);
+        r = silicon_usb_clear_halt(capture, ep);
         if (r) return failure(r, "clear data stall");
       } else if (r) return failure(r, "data transfer");
     }
     unsigned char csw[13] = {};
-    r = libusb_bulk_transfer(handle, input, csw, 13, &actual, timeout);
+    r = silicon_usb_bulk(capture, input, csw, 13, &actual, timeout);
     if (r == LIBUSB_ERROR_PIPE) {
-      r = libusb_clear_halt(handle, input);
+      r = silicon_usb_clear_halt(capture, input);
       if (r) return failure(r, "clear status stall");
-      r = libusb_bulk_transfer(handle, input, csw, 13, &actual, timeout);
+      r = silicon_usb_bulk(capture, input, csw, 13, &actual, timeout);
     }
     if (r) return failure(r, "status transfer");
     if (actual != 13 || read32(csw) != 0x53425355 || read32(csw+4) != tag || csw[12] > 1
@@ -125,7 +133,8 @@ public:
         return set_err(EBUSY, "Unmount every volume on this disk first");
     }
     int r = libusb_init(&ctx);
-    if (r) return failure(r, "initialization");
+    if (r) { close(); return failure(r, "initialization"); }
+    libusb_set_option(ctx, LIBUSB_OPTION_LOG_LEVEL, LIBUSB_LOG_LEVEL_INFO);
     libusb_device **devices = nullptr;
     ssize_t n = libusb_get_device_list(ctx, &devices);
     if (n < 0) { close(); return failure((int)n, "enumeration"); }
@@ -161,34 +170,28 @@ public:
       }
       if (iface < 0) r = LIBUSB_ERROR_NOT_SUPPORTED;
     }
-    if (!r) r = libusb_open(match, &handle);
+    int configuration = config ? config->bConfigurationValue : 0;
     if (config) libusb_free_config_descriptor(config);
     libusb_free_device_list(devices, 1);
+    // Close legacy clients before native capture takes ownership.
+    libusb_exit(ctx); ctx = nullptr;
     if (r) { close(); return failure(r, "matching a single-interface Bulk-Only bridge"); }
-    r = libusb_detach_kernel_driver(handle, iface);
-    if (r) { close(); return failure(r, "temporary driver capture"); }
-    detached = true;
-    r = libusb_claim_interface(handle, iface);
-    if (!r) { claimed = true; r = libusb_set_interface_alt_setting(handle, iface, alternate); }
-    if (r) { close(); return failure(r, "claim Bulk-Only interface"); }
+    char captureError[512] = {};
+    capture = silicon_usb_capture(identity.location, identity.vendor, identity.product,
+        configuration, iface, alternate, input, output, captureError, sizeof(captureError));
+    if (!capture) return set_err(EACCES, "%s", captureError);
+    claimed = true;
     unsigned char maxlun = 0;
-    r = libusb_control_transfer(handle, 0xa1, 0xfe, 0, (uint16_t)iface, &maxlun, 1, 2000);
+    r = silicon_usb_max_lun(capture, &maxlun);
     if ((r != 1 && r != LIBUSB_ERROR_PIPE) || maxlun != 0) {
       close(); return set_err(ENOTSUP, "Multi-LUN or unrecognized USB enclosure is not supported");
     }
     return true;
   }
   bool close() override {
-    bool ok = true;
-    if (handle) {
-      if (claimed && libusb_release_interface(handle, iface)) ok = false;
-      claimed = false;
-      if (detached && libusb_attach_kernel_driver(handle, iface)) ok = false;
-      detached = false;
-      libusb_close(handle); handle = nullptr;
-    }
+    claimed = false;
     if (ctx) { libusb_exit(ctx); ctx = nullptr; }
-    if (!ok) return set_err(EIO, "USB release failed. Check remount; reconnect this enclosure if needed.");
+    if (capture) { silicon_usb_release_capture(capture); capture = nullptr; }
     return true;
   }
   bool scsi_pass_through(scsi_cmnd_io *io) override {

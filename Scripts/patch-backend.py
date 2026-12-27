@@ -25,3 +25,4 @@ s = s.replace('{ // TODO - refactor as a function', '''{ // SiliconSMART: choose
 assert 'return new silicon_usb_device(this, name, type);' in s
 p.write_text(s)
 shutil.copyfile(root / 'Backend/siliconsmart_usb.h', source / 'siliconsmart_usb.h')
+shutil.copyfile(root / 'Backend/silicon_usb_capture.mm', source / 'silicon_usb_capture.mm')

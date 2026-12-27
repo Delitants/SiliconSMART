@@ -16,10 +16,10 @@ import Foundation
             "temperature": 41, "percentage_used": 8, "media_errors": 0, "unsafe_shutdowns": 12, "power_on_hours": 6020
         ]])
         check(nvme.status == "SMART passed" && !nvme.hasWarning, "Unsafe shutdown count alone is not media failure")
-        check(nvme.wear == "8% used" && nvme.powerHours == "6020 h", "NVMe fields should preserve their units")
+        check(nvme.wear == "92% left" && nvme.powerHours == "6020 h", "Endurance must show estimated life remaining")
         check(!nvme.selfTestSupported, "NVMe optional commands are not proof of transport self-test support")
         let nvmeWorn = try report(["smart_status": ["passed": true], "nvme_smart_health_information_log": ["percentage_used": 112]])
-        check(nvmeWorn.hasWarning && nvmeWorn.wear == "112% used", "Endurance may exceed 100%; do not clamp it")
+        check(nvmeWorn.hasWarning && nvmeWorn.wear == "0% left", "Exhausted endurance must show zero remaining")
         let critical = try report(["smart_status": ["passed": false]])
         check(critical.status == "Action needed", "Overall device failure takes priority")
         let ata = try report(["smart_status": ["passed": true], "ata_smart_attributes": ["table": [

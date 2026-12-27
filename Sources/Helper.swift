@@ -15,34 +15,8 @@ enum Helper {
             current.deleteLastPathComponent()
         }
     }
-    struct MountedVolume {
-        let uuid: String
-        let mountPoint: String
-    }
     static func mountedVolumes(on disk: Disk) throws -> [MountedVolume] {
-        var mounts: UnsafeMutablePointer<statfs>?
-        let count = getmntinfo(&mounts, MNT_NOWAIT)
-        guard count > 0, let mounts else { throw ToolError("Cannot inspect mounted filesystems; stopped before USB capture.") }
-        var volumes: [MountedVolume] = []
-        for index in 0..<Int(count) {
-            var fs = mounts[index]
-            let source = withUnsafePointer(to: &fs.f_mntfromname) {
-                $0.withMemoryRebound(to: CChar.self, capacity: 1024) { String(cString: $0) }
-            }
-            guard source.hasPrefix("/dev/disk") else { continue }
-            let p = try Command.plist(["info", "-plist", source])
-            let parent = p["ParentWholeDisk"] as? String ?? ""
-            let stores = (p["APFSPhysicalStores"] as? [[String: Any]] ?? []).compactMap { $0["APFSPhysicalStore"] as? String }
-            let matches = parent == disk.id || stores.contains { $0 == disk.id || $0.hasPrefix(disk.id + "s") }
-            guard matches else { continue }
-            guard let uuid = p["VolumeUUID"] as? String ?? p["DiskUUID"] as? String,
-                  let point = p["MountPoint"] as? String, !point.isEmpty else {
-                throw ToolError("Cannot safely identify a mounted volume for restoration.")
-            }
-            guard point != "/", !point.hasPrefix("/System/") else { throw ToolError("The selected disk contains a system volume.") }
-            volumes.append(MountedVolume(uuid: uuid, mountPoint: point))
-        }
-        return volumes
+        try VolumeInventory.mounted(on: disk)
     }
     static func run(action: String, selected: Disk, mode: String) throws -> Reply {
         guard ["read", "short", "long", "abort"].contains(action), Paths.modes.contains(mode) else { throw ToolError("Unsupported operation.") }

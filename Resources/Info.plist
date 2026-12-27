@@ -6,11 +6,12 @@
 <key>CFBundleDisplayName</key><string>SiliconSMART</string>
 <key>CFBundleExecutable</key><string>SiliconSMART</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleShortVersionString</key><string>0.1.2</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSArchitecturePriority</key><array><string>arm64</string></array>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSRemovableVolumesUsageDescription</key><string>SiliconSMART needs Removable Volumes access to authorize the selected USB storage device and restore its mounted volumes after SMART checks.</string>
 <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Delitants. GPL-2.0-or-later.</string>
 </dict></plist>

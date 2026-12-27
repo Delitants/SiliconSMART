@@ -8,11 +8,13 @@ This preview is not Developer ID signed or notarized. Verify the published SHA-2
 
 ## USB support
 
-The installer bundles a user-space USB transport and smartmontools. No kernel extension or background service is installed. USB checks need administrator authorization and briefly unmount the selected disk. Close files on it first. The app restores previously mounted volumes and refuses to force a busy disk offline.
+The installer bundles a user-space USB transport and smartmontools. No kernel extension or background service is installed. Allow **Removable Volumes** access when macOS asks, then authorize the USB check with an administrator account. Full Disk Access is not required. USB checks briefly unmount the selected disk: close files on it first. The app restores previously mounted volumes and refuses to force a busy disk offline.
 
 Supported protocol paths include SAT USB-to-SATA and smartmontools’ Realtek, JMicron and ASMedia USB-to-NVMe protocols. Compatibility depends on the enclosure; those protocol paths are not a guarantee for every bridge. UAS-only, composite, multi-LUN and multi-disk/RAID enclosures are unavailable in this preview. USB capture of the startup disk is refused.
 
 Native NVMe health works through macOS. Its NVMe self-test command is unavailable. ATA short and extended tests appear only when the drive advertises support. A start request is not a completed test: read the results later.
+
+For NVMe drives that report wear, estimated life shows the percentage **left**, not the percentage used. Missing measurements remain unavailable.
 
 SMART cannot predict every failure. Keep backups. Reports include serial numbers; review them before sharing.
 

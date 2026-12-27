@@ -32,6 +32,7 @@ enum Command {
         defer { try? outHandle.close(); try? errHandle.close() }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
+        process.currentDirectoryURL = URL(fileURLWithPath: "/", isDirectory: true)
         process.arguments = arguments
         process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", "HOME": "/var/empty"]
         process.standardOutput = outHandle; process.standardError = errHandle
@@ -153,6 +154,52 @@ struct Attribute: Identifiable {
     var id: String; var name: String; var value: String; var detail: String; var warning: Bool
 }
 
+struct MountedVolume {
+    let uuid: String
+    let mountPoint: String
+}
+
+enum VolumeInventory {
+    static func mounted(on disk: Disk) throws -> [MountedVolume] {
+        var mounts: UnsafeMutablePointer<statfs>?
+        let count = getmntinfo(&mounts, MNT_NOWAIT)
+        guard count > 0, let mounts else { throw ToolError("Cannot inspect mounted filesystems; stopped before USB capture.") }
+        var volumes: [MountedVolume] = []
+        for index in 0..<Int(count) {
+            var fs = mounts[index]
+            let source = withUnsafePointer(to: &fs.f_mntfromname) {
+                $0.withMemoryRebound(to: CChar.self, capacity: 1024) { String(cString: $0) }
+            }
+            guard source.hasPrefix("/dev/disk") else { continue }
+            let info = try Command.plist(["info", "-plist", source])
+            let parent = info["ParentWholeDisk"] as? String ?? ""
+            let stores = (info["APFSPhysicalStores"] as? [[String: Any]] ?? []).compactMap { $0["APFSPhysicalStore"] as? String }
+            guard parent == disk.id || stores.contains(where: { $0 == disk.id || $0.hasPrefix(disk.id + "s") }) else { continue }
+            guard let uuid = info["VolumeUUID"] as? String ?? info["DiskUUID"] as? String,
+                  let point = info["MountPoint"] as? String, !point.isEmpty else {
+                throw ToolError("Cannot safely identify a mounted volume for restoration.")
+            }
+            guard point != "/", !point.hasPrefix("/System/") else { throw ToolError("The selected disk contains a system volume.") }
+            volumes.append(MountedVolume(uuid: uuid, mountPoint: point))
+        }
+        return volumes
+    }
+    static func requestRemovableConsent(for disk: Disk) throws {
+        guard disk.usb != nil, !disk.isBoot, !disk.isInternal else { throw ToolError("USB capture is refused for internal or startup disks.") }
+        let mounted = try self.mounted(on: disk)
+        guard !mounted.isEmpty else {
+            throw ToolError("Mount a volume on this disk once to allow Removable Volumes access, then retry. USB capture has not started.")
+        }
+        for volume in mounted {
+            do {
+                _ = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: volume.mountPoint), includingPropertiesForKeys: [])
+            } catch {
+                throw ToolError("Allow SiliconSMART to access Removable Volumes in System Settings → Privacy & Security → Files & Folders, then retry. Full Disk Access is not requested.\n" + error.localizedDescription)
+            }
+        }
+    }
+}
+
 struct HealthReport {
     let json: [String: Any]
     let raw: Data
@@ -176,8 +223,9 @@ struct HealthReport {
         return (n as? NSNumber).map { "\($0) h" } ?? "Unavailable"
     }
     var wear: String {
-        guard let n = nvme["percentage_used"] as? NSNumber else { return "Unavailable" }
-        return "\(n)% used"
+        guard let n = nvme["percentage_used"] as? NSNumber,
+              n.doubleValue.isFinite, n.doubleValue >= 0 else { return "Unavailable" }
+        return "\(max(0, 100 - min(100, n.intValue)))% left"
     }
     var model: String? { json["model_name"] as? String }
     var serial: String? { json["serial_number"] as? String }
